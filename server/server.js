@@ -140,6 +140,13 @@ function sendJson(res, status, payload, extraHeaders = {}) {
 }
 
 async function readJsonBody(req) {
+  const contentType = String(req.headers['content-type'] ?? '').toLowerCase();
+  if (!contentType.startsWith('application/json')) {
+    const err = new Error('Content-Type must be application/json');
+    err.status = 415;
+    throw err;
+  }
+
   const chunks = [];
   let size = 0;
   for await (const chunk of req) {
