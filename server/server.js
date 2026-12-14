@@ -20,6 +20,7 @@ const RATE_LIMITS = {
 };
 
 const REVOKE_PATH_RE = /^\/links\/([0-9a-f]{16})\/revoke$/;
+const REAL_IP_RE = /^[0-9a-fA-F:.]{1,45}$/;
 
 function positiveInt(value, fallback) {
   const parsed = Number.parseInt(value ?? '', 10);
@@ -36,9 +37,12 @@ function loadConfig(env) {
     throw new Error('SESSION_SECRET must be at least 32 bytes of base64');
   }
 
+  const host = env.HOST ?? '127.0.0.1';
+
   return {
-    host: env.HOST ?? '127.0.0.1',
+    host,
     port: positiveInt(env.PORT, 8110),
+    trustProxy: truthyFlag(env.TRUST_PROXY) ?? isLoopbackHost(host),
     encKey,
     sessionSecret,
     dataFile: env.DATA_FILE ?? '/var/lib/totp-gen/links.json',
@@ -183,8 +187,21 @@ function bearerToken(req) {
   return match ? match[1] : null;
 }
 
-function clientIp(req) {
-  return req.headers['x-real-ip'] || req.socket.remoteAddress || 'unknown';
+function isLoopbackHost(host) {
+  return host === '127.0.0.1' || host === 'localhost' || host === '::1';
+}
+
+function truthyFlag(value) {
+  if (value === undefined || value === '') return null;
+  return value === '1' || value.toLowerCase() === 'true';
+}
+
+function clientIp(req, trustProxy) {
+  if (trustProxy) {
+    const real = req.headers['x-real-ip'];
+    if (typeof real === 'string' && REAL_IP_RE.test(real)) return real;
+  }
+  return req.socket.remoteAddress || 'unknown';
 }
 
 function unavailableReason(record, now) {
@@ -197,7 +214,7 @@ function createServer({ config, store, now = Date.now }) {
   const limiter = createRateLimiter();
 
   function limit(req, name) {
-    const state = limiter.hit(`${name}:${clientIp(req)}`, RATE_LIMITS[name], now());
+    const state = limiter.hit(`${name}:${clientIp(req, config.trustProxy)}`, RATE_LIMITS[name], now());
     return state;
   }
 
@@ -348,7 +365,7 @@ function createServer({ config, store, now = Date.now }) {
         sendJson(res, status, { error: status >= 500 ? 'Internal error.' : err.message });
       }
     } finally {
-      log(`${req.method} ${path} ${status} ${now() - started}ms ip=${clientIp(req)}`);
+      log(`${req.method} ${path} ${status} ${now() - started}ms ip=${clientIp(req, config.trustProxy)}`);
     }
   });
 
