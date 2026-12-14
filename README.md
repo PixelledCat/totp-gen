@@ -161,6 +161,15 @@ at least 32 bytes of base64.
 - **Hardened deployment.** The systemd unit runs as an unprivileged user with a strict
   filesystem/device sandbox and an empty capability set.
 
+## Tests
+
+```sh
+node --test
+```
+
+Covers Base32 decoding, the RFC 6238 TOTP vector, parameter validation and
+session token signing and verification. No dependencies and no server needed.
+
 ## Deployment
 
 `deploy/totp-gen.service` is the systemd unit used in production (working directory
